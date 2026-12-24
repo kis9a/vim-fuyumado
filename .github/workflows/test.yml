@@ -1,0 +1,28 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        vim: [v9.1.0754, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        id: vim
+        with:
+          version: ${{ matrix.vim }}
+      - run: ${{ steps.vim.outputs.executable }} --version
+      - run: sh test/run.sh ${{ steps.vim.outputs.executable }}
+        env:
+          LC_ALL: C.UTF-8
+          FUYUMADO_SLOW: 4

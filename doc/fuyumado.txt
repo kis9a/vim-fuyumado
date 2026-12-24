@@ -1,0 +1,460 @@
+*fuyumado.txt*	A winter window for a Vim left open on a December night
+
+Requires Vim 9.1 or later with |+timers|, |+popupwin|, |+textprop|, |+float|
+and |+reltime|, and 'encoding' utf-8.  Tested with Vim 9.1.754 and 9.2.750.
+Does not run in Neovim.
+
+==============================================================================
+CONTENTS						*fuyumado-contents*
+
+  1. Intro			|fuyumado-intro|
+  2. Commands			|fuyumado-commands|
+  3. The swarm			|fuyumado-swarm|
+  4. States			|fuyumado-states|
+  5. Layers			|fuyumado-layers|
+  6. Options			|fuyumado-options|
+  7. Nothing is saved		|fuyumado-state|
+  8. Writing a layer		|fuyumado-layer-api|
+  9. Known limits		|fuyumado-limits|
+
+==============================================================================
+1. INTRO						*fuyumado-intro*
+
+fuyumado (冬窓, "winter window") fills the window with a winter night.  It is
+already snowing when it starts: flakes all over the window, slowly and
+swaying, and a little more over the first half minute.  Some of the snow piles
+up along the bottom of the window; now and then a gust lifts fine snow off it
+and lays it down again further on, and the drifts slowly wander.  Among the
+snow, points appear here and there, many of them softly colored (pine, berry,
+gold, sky, violet, sea), and drift on a slow, swirling flow; after |:Fuyumado|
+a few come at first, then more and more, each slowly brighter.  When your
+hands rest, the points gather, each in its own time, into a loose picture: a
+Christmas tree with bulbs, a fire in the open with its sparks, a soft light in
+the snow, a night sky with a hazy full moon.  The picture holds for a while,
+glimmering, then comes apart from one side and the points flow again.  The
+next picture is another one, in another place, not where the last two were.
+
+The code stays readable: no point is drawn on anything Vim shows, nor between
+two words, and while you type, no point is drawn on the line you are on or
+the lines next to it.  Where it is not certain what Vim shows (a line
+with virtual text, the middle rows of a wrapped line, a 'rightleft' window)
+there are no points.
+
+Points are drawn in the current window only.  A window of fewer than 3 rows
+or 8 columns of text gets none.
+
+==============================================================================
+2. COMMANDS						*fuyumado-commands*
+
+:Fuyumado						*:Fuyumado*
+	Start.  The window turns to night and the first points appear.
+	During the closing, turns the closing back.
+
+:FuyumadoStop						*:FuyumadoStop*
+	The points scatter and fade over about 4 seconds;
+	then everything is put back as it was: the timer, the
+	autocommands, the popups, the text property types and the
+	highlight groups.  Colors you have changed meanwhile stay.
+
+:FuyumadoStop!
+	The same without the closing.  It also ends a closing that has
+	begun.
+
+:FuyumadoStats						*:FuyumadoStats*
+	Show the average and the maximum time of one frame, measured with
+	|reltime()|, how many frames were thinned to stay in the budget, and
+	the same numbers for each layer.  The time is the work done in the
+	timer callback; the screen update Vim does after it is not included.
+
+==============================================================================
+3. THE SWARM						*fuyumado-swarm*
+
+The room layer goes round these phases:
+
+	flow	points appear one by one where there is no text, live a
+		while and fade, and drift on the flow (22 s the first time,
+		12 - 22 s later; after |:Fuyumado| the window fills slowly,
+		in about 20 s, even while your hands still count as typing)
+	gather	a new picture is chosen and placed where the window has the
+		most room; each of its points calls a drifting point (or a
+		new one) after its own delay, and the point comes over and
+		slowly takes the color of its place (25 s)
+	hold	the picture stays; the bulbs breathe, the fire flickers and
+		its sparks come and go, and some of the other points glimmer
+		(20 - 50 s)
+	release	the picture comes apart from one side to the other, along a
+		ragged edge; its points keep their color for some seconds
+		and flow again (12 s)
+
+Times are for |g:fuyumado_tempo| 1 while idle.  While typing the clock runs
+at a third of the speed; the first picture therefore takes from about 30 s
+to a minute to seep out.  The first picture after each |:Fuyumado| always
+has the tree (when there is room for it).
+
+A picture is one thing, and often a smaller one beside it, each where there is
+room for it; where there is none, the points only drift.  A tree or a fire
+stands on the snow that lies there, its foot a row into it, on a crest as in
+a hollow; while it stands, the snow under all of it piles no higher, so not
+even its lowest branches are buried, and under a fire it melts a row lower.
+It is drawn in front of the snow that lies there.  A fire and a light make
+the snow round them amber, the falling flakes and the bank (within about five
+cells), and the moon makes the flakes round it and the snow under it silver;
+it comes as the picture gathers and goes as it comes apart.  While a tree
+stands and your hands rest, every 3 to 10 minutes some snow slides off one
+of its branches: five to eight flakes close together, that come apart as they
+fall.  While you type, no point
+of it is drawn on the cursor line or the lines next to it.  They are made of
+points of several sizes (· ∙ • and braille dots: not ●, which many
+fonts draw wider than a cell, cut in half), never in rows, with no
+outlines: they give the colors and the air of a thing, not its edges.  The
+fire, the light and the moon have fine grains between them:
+	tree	tiers of green points with amber, red and gold bulbs, a star
+		and a trunk
+	fire	a fire in the open: a flickering body of flame over its
+		embers, and single sparks above it, nothing around it; it is a
+		little lower while you are away ('hearth' is taken for it, too)
+	light	a soft warm glow, brightest in its middle and fading out
+		without an edge, low, as high as the tree or lower ('window'
+		is taken for it, too)
+	stars	a round, hazy moon with a faint ring of light, the Plough, and
+		other stars in the upper part
+
+==============================================================================
+4. STATES						*fuyumado-states*
+
+	typing	you moved the cursor, typed, or used the command line within
+		the last |g:fuyumado_idle_sec| seconds; a move that only
+		scrolls the text (CTRL-D, CTRL-F, the mouse wheel, ...) is
+		reading, and does not count
+	idle	no activity for |g:fuyumado_idle_sec| seconds
+	away	no activity for |g:fuyumado_away_sec| seconds
+	back	the first |g:fuyumado_back_sec| seconds after you come back
+		from idle or away
+
+	state		what changes ~
+	typing		fewer drifting points, dimmer; the phases run slowly
+	idle		more points; the phases run at full speed
+	away		the fire burns lower; the phases run a little slower
+	back		about a third of the points of the picture come loose
+			and drift away (once in 15 seconds at the most)
+
+==============================================================================
+5. LAYERS						*fuyumado-layers*
+
+The layers, from the back to the front:
+
+	stars		shooting stars now and then, faint stars always
+	snow		the snowfall over the whole window
+	room		the swarm
+
+All of them are on by default.
+
+Stars ~
+A shooting star crosses the upper part of the window on a slant in 0.8 to 1.4
+seconds: a bright head that stays on the line of its tail, the two points
+right behind it nearly as bright, and then, a step darker and colder, a tail
+of fine points, dense near the head and sparser toward its end, that comes
+apart and is gone about a second and a half after it has passed; one in six is
+bigger and stays a little longer.  Each goes down to the right or to the left,
+at a shallow, a middle or a steep angle, and is white, bluish white or pale
+gold (white the most often), going colder as it fades.  Mostly one comes
+alone; one time in five one or two more follow within half a second, the same
+way at nearly the same angle, apart from it.  A star keeps away from the ways
+of the last two.  While one is there, and the cursor does not blink by it
+(|g:fuyumado_cursor|), there are twice as many frames.  It comes only while
+your hands rest, every 10 to 30 seconds of rest at random
+(|g:fuyumado_meteor_interval|).  The first comes 3 to 6 seconds after
+|:Fuyumado|, once you have left the keys for two seconds, before your hands
+count as resting; while you keep typing it waits.  It is always a big one,
+long and slow, warm white, at a gentle slant, where the sky is most open.
+Every three to six minutes of rest a shower comes instead of a star: four to
+six from one point high in the sky (where the text hides least of them),
+fanning out downward to both sides, one after the other in a second and a
+half.  It is never drawn where there is text, nor on the cursor line or the
+lines next to it.  Typing puts it out.
+
+Faint stars stay in the upper part of the sky, 8 to 20 of them by the size
+of the window, each slowly brighter and dimmer; now and then (about every
+eight seconds) one of them flares bluish white for a moment.  Text over one
+puts it out, and another comes somewhere else.  Behind everything else.
+|g:fuyumado_twinkle|
+
+Snow ~
+It is already snowing when you start: the flakes are spread over the whole
+window from the first frame, and a little more comes in from the top over
+the first half minute.  Three depths: far flakes are small, dim and slow;
+near ones are bigger, brighter and a little faster (about a third of them);
+each sways a little as it falls.  About one in twenty hesitates now and
+then: it nearly stops, or rises a little, and falls on.  Falling flakes are
+about 1.8% of the window cells while typing, 3% while idle and 2.4% while
+away, never more than 360 (|g:fuyumado_snow_density| scales this).  None is
+drawn on a character of code or in the gap between two words, and while you
+type none on the line you are on or the lines next to it.  When a light
+gathers, the glow round it pulls falling flakes out of the snowfall as its
+material.  While your hands rest, a falling flake now and then catches the
+light for a quarter of a second (white), and points on the surface of the bank
+glint and go out again, a few at a time (|g:fuyumado_twinkle|).
+
+While your hands rest, now and then a near flake is seen as a crystal for
+a moment (*, pale blue white, under a second) and is a flake again: about one
+every four seconds in a window of 30 x 100, more in a bigger one.  It falls
+on as it did (|g:fuyumado_snow_crystals|).  The shape is ASCII: many
+fonts draw ✻ ✼ ✽ ❅ ❆ wider than a cell, and the terminal cuts them in half.
+
+Some of the snow piles up at the bottom of the window.  Each column has a
+height, which grows while your hands rest, by a row in 30 seconds (measured at
+tempo 1, rows on average after 15, 30, 45, 60, 75, 90 and 150 seconds: 0.5,
+1.0, 1.5, 2.0, 2.45, 2.65, 2.75), and hardly at all while you type.  The wind
+piles it unevenly: each column may grow to about 1.8 rows in the hollows and
+four on the crests.  Neighbours even out only a little, so the crests and
+hollows stay.  It is drawn in braille dots: single grains at first, then white
+and loose along its surface, which rises in four steps within a cell, and the
+deeper the darker; no cell has more than three dots.  It is never drawn on
+a character of code.
+
+Each :Fuyumado the bank starts from nothing.
+
+While a picture is gathered or held, a quarter less snow falls, so the
+picture stands out.
+
+On |:FuyumadoStop| the snow and the bank thin out and fade.
+
+==============================================================================
+6. OPTIONS						*fuyumado-options*
+
+A value that cannot be used (a wrong type, not a color) is replaced by the
+default, and a number outside of its limits by the nearest limit, with a
+warning.  Colors are '#rrggbb' or names in |v:colornames|.
+
+*g:fuyumado_layers*		(default: ['stars', 'snow', 'room'])
+	The layers to draw.  Unknown names are skipped with a warning.
+
+*g:fuyumado_meteor*		(default: 1)
+	0 turns the shooting stars off.
+
+*g:fuyumado_meteor_interval*	(default: [10, 30])
+	Seconds of rest between shooting stars, the least and the most.
+
+*g:fuyumado_twinkle*		(default: 1)
+	0 turns off the faint stars, the flakes that catch the light and
+	the glints on the snow at the bottom.
+	|g:fuyumado_tempo| does not change it.
+
+*g:fuyumado_snow_density*		(default: 1.0)
+*g:fuyumado_snow_speed*		(default: 1.0)
+*g:fuyumado_snow_colors*		(default: ['#66749a', '#94a3c0', '#a9b5cc'])
+	How much snow falls, how fast, and the colors of far, middle and
+	near flakes.
+
+*g:fuyumado_snow_drift_colors*	(default: ['#dde5f2', '#6f7ca0', '#3f4c72',
+							'#2c3758'])
+	The colors of the bank at the bottom: its surface, and three shades
+	below, darker the deeper.
+
+*g:fuyumado_snow_wind*		(default: 1)
+	While your hands rest the wind comes in gusts, every 18 to 36
+	seconds, for two to four seconds.  It lifts fine snow off the
+	surface of the bank, no higher than half the bank, carries it
+	downwind and lets it settle there; the falling flakes slant a
+	little.  What it takes from one place it gives to another, and over
+	the minutes the crests of the bank wander downwind.  0 turns it off.
+
+*g:fuyumado_snow_crystals*	(default: 1)
+	Near flakes seen as crystals for a moment.  0 turns it off.
+
+*g:fuyumado_room_items*	(default: ['tree', 'fire', 'light', 'stars'])
+	The pictures the points may gather into.  The old names 'hearth'
+	and 'window' are taken for 'fire' and 'light'.
+
+*g:fuyumado_tempo*		(default: 1.0)
+	How fast the phases of the swarm, the life of its points, the first
+	half minute of the snowfall, the growth of the bank, the gusts, the
+	snow sliding off the tree and the colors of the night run.  The
+	motion of each point and flake does not change.  3 is handy for a
+	demo.
+
+*g:fuyumado_room_hold_sec*	(default: 0)
+	How long a picture holds, in seconds at tempo 1.  0 picks 20 - 50 s
+	at random each time.
+
+*g:fuyumado_idle_sec*		(default: 30)
+*g:fuyumado_away_sec*		(default: 300)
+*g:fuyumado_back_sec*		(default: 3)
+	Seconds for the states.  A short idle time is handy for a demo.
+
+*g:fuyumado_intro*		(default: 1)
+*g:fuyumado_outro*		(default: 1)
+*g:fuyumado_intro_scale*		(default: 1.0)
+	Turn the night fade at the start or the closing off, or make them
+	faster (0.5 is twice as fast).  The night comes in over 16 seconds,
+	also when it goes on from where it was.
+
+*g:fuyumado_interval_ms*		(default: 120)
+	Time between frames: 20 to 5000.  A change takes effect from the
+	next frame.  It is counted from the start of a frame, so what a
+	frame takes is not added to it.  Only how often the picture is
+	drawn changes: everything moves as fast with any value, and as
+	fast when a frame comes late (the steps are made for 120), up to
+	480: a frame moves things by four steps at most.
+
+*g:fuyumado_rest_ms*		(default: 240)
+	Time between frames while the picture is held, your hands rest
+	(idle or away) and no shooting star is in the sky.  The snow
+	falls as fast as ever, in steps twice as long.  A key, a shooting
+	star or the picture falling apart brings |g:fuyumado_interval_ms|
+	back at once.  0 (or not more than interval_ms): always
+	interval_ms.
+
+*g:fuyumado_pause_unfocused*	(default: 1)
+	While the terminal is behind other windows (|FocusLost|) no frame
+	is drawn and the night does not change; when it comes to the front
+	again (|FocusGained|), or a key is pressed, the picture, the snow
+	and the sway go on from where they were, as if no time had passed.
+	The states (idle, away) still go by the clock.  A terminal that
+	does not tell Vim about the focus is never paused.  0: go on
+	moving behind other windows.
+
+*g:fuyumado_cursor*		(default: 'auto')
+	Vim hides the cursor while it draws, which shows as blinking.
+	What to do about it, read at |:Fuyumado|:
+	'mark'	while no key is pressed in Normal mode (0.6 seconds), the
+		cursor is hidden, and a cell in the colors of |hl-Cursor|
+		stands in its place.  The next key, another mode, a prompt,
+		another window, the loss of the focus, a suspend and the stop
+		bring the real one back.  Between two keys it is not hidden
+		for a frame, as with 'still'; a frame is small enough for
+		one write then.  Needs the |KeyInputPre| event; without it,
+		'hide'.
+	'sync'	draw each frame as a synchronized update: no blinking.  The
+		terminal must know it, or the cursor is seen jumping.
+	'still'	never hide the cursor.  It does not blink, but now and then
+		it is seen at a point for an instant.
+	'hide'	leave it to Vim.
+	'auto'	'sync' in kitty, Ghostty, Alacritty, foot, Contour, WezTerm
+		and iTerm2, 'mark' in others and in tmux.
+	't_vi' and 't_ve' (with 'mark' also 't_te') are changed for it, and
+	put back at the stop.
+
+*g:fuyumado_frame_budget_ms*	(default: 12)
+	The time the layers may take in one frame.  It is looked at before
+	each layer but the first: when it is used up, the layers left are
+	skipped for that frame and keep what they drew last time.  A layer
+	that has begun runs to its end, and the night, putting the points
+	together and drawing them are not counted.
+
+*g:fuyumado_night_bg*		(default: '#0b1026')
+	The night.  The highlight groups that use the |hl-Normal| background
+	move toward it at the start and back at the end.  '' keeps the
+	colors as they are.  With a light colorscheme the text colors that
+	could not be read on it are lifted as far as needed (a contrast of
+	4.5:1 or more), and go back, too.  Needs 'termguicolors' or the GUI.
+
+*g:fuyumado_night_shift_sec*	(default: [15, 25])
+	The night is not one color: it goes slowly and all the time from
+	one of |g:fuyumado_night_colors| to the next, each way taking this
+	many seconds (the least and the most, at random each time; one
+	number: always that).  A step about every two seconds, drawn over the
+	screen without clearing it first.  While you type, while you are
+	away, while a message is on the command line and while nothing can
+	be drawn it waits: each step makes the terminal draw the whole
+	screen again.  0: the night stays |g:fuyumado_night_bg|.
+
+*g:fuyumado_night_colors*
+	(default: ['#0b1026', '#0f0f33', '#170e2d', '#071520', '#1b0d29',
+	'#0a122b']: navy, indigo, violet, deep teal, plum, blue)
+	The colors the night goes through, in turn: all about as dark, only
+	the hue moves, none far from the others.  They are taken as shifts
+	from the first one, put on |g:fuyumado_night_bg|: with the
+	default night_bg they are these colors themselves.
+	The points are mixed with the night as it is without the drift.
+	At least two colors.  0 or [] keeps it still.
+
+*g:fuyumado_room_log_sec*		(default: 120)
+	Seconds of away time for the fire to burn one step lower.
+
+==============================================================================
+7. NOTHING IS SAVED					*fuyumado-state*
+
+Nothing is written to disk.  Each |:Fuyumado| begins from nothing: an empty
+window, no snow at the bottom, the first picture with the tree.  Nothing is
+read either, except Vim's own list of color names.
+
+==============================================================================
+8. WRITING A LAYER					*fuyumado-layer-api*
+
+A layer is an autoload script with these functions; the first three are
+required.  {name} is the layer name.
+>
+	Init(name, ctx)		on start
+	Update(name, ctx)	once a frame, may be skipped when over budget
+	Cells(name, ctx)	list of [row, col, char, group] or
+				[row, col, char, group, depth], from 0
+	Event(name, event, info)
+	Clear(name)		on stop
+<
+A cell is drawn only where {ctx} is open (see fuyumado#Open() below), and not
+under the cursor or over another popup.  A {char} that is not one cell wide
+is replaced by a point.  A layer that fails in five frames in a row is turned
+off.
+
+{ctx} describes the current window in this frame:
+	rows, cols	its size, without the sign and number columns
+	spans		for each row [from, till): the columns that are taken
+	geom		a string that changes when spans or the size do
+	crow, ccol	the cursor
+	excl		the cursor's row and the rows next to it
+	state		typing, idle, away or back
+	now, t		seconds since the start
+	frame		number of frames so far
+	stopping	in the closing
+	winid, bufnr, winrow, wincol, textoff	as in |getwininfo()|
+
+Events, with {info}.ctx, {info}.state and {info}.event:
+	StateChanged	the state is now {info}.state, was {info}.prev
+	Colors		define your highlight groups
+
+Functions for layers:
+	fuyumado#Open({ctx}, {row}, {col})	may a point be drawn there?
+	fuyumado#Fade({ctx}, {part})		0.0 - 1.0: how far "night",
+			"swarm" or "snow" has come in, or gone in the closing
+	fuyumado#Progress({ctx}, {part})	[opening, closing], linear
+	fuyumado#Group({color})			a highlight group with that
+			color, for this frame
+	fuyumado#Hl({name}, {color})		define a group; cleared on stop
+	fuyumado#Mix({a}, {b}, {t})		a color between two
+	fuyumado#Bg()				the background now
+	fuyumado#Opt({name}, {default})		an option
+	fuyumado#IsActive({layer})		is it on?
+
+Register it, and add its name to |g:fuyumado_layers|: >
+	call fuyumado#Register('lights', 'mylights', 30)
+<
+The depth decides the drawing order (stars 10, snow 20, room 60); a cell can
+give its own depth.
+
+==============================================================================
+9. KNOWN LIMITS						*fuyumado-limits*
+
+- The cell that stands for the cursor at rest (|g:fuyumado_cursor|) has the
+  colors of |hl-Cursor|: a cursor that the terminal shows in another color or
+  shape looks different while you rest, and it does not blink.  When Vim is
+  killed (SIGKILL) the cursor stays hidden, until `tput cnorm`.
+- At most 40 cells of the screen (up to 60 in a large window, 20 - 30 while
+  you type) change in one frame, so that little is sent to the terminal: where
+  a lot moves at once, as when a picture comes apart, some points lag behind.
+- A mouse click on a point does not move the cursor: the popup takes it.
+- A cell with a point has the |hl-Normal| background: on the cursor line
+  ('cursorline'), a 'colorcolumn' or a |match| the color is missing there.
+- After something that has no event (a fold is opened or closed, virtual text
+  is added), points may lie on text until the next frame (120 ms).
+- While a terminal in a popup window is the current window, Vim does not let
+  anyone change popups: the points stay as they are, and :FuyumadoStop closes
+  them once that window is left.
+- A wrapped line, a line with virtual text and a 'rightleft' window show fewer
+  points, or none, than there would be room for.
+- Highlight groups cannot be deleted in Vim: after the stop their names stay,
+  cleared (some hundred at the most).
+- Colors need 'termguicolors' or the GUI; with 256 colors the night does not
+  come, and the points are drawn in the nearest colors.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
